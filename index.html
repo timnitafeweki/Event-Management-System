@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Event Management System — Book Tickets</title>
+  <meta name="description" content="Simple event booking demo with client-side booking, ticket generation and email confirmation (demo)." />
+  <style>
+    :root{--bg:#f3f6fb;--card:#fff;--muted:#6b7280;--accent:#2563eb;--success:#16a34a}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,system-ui,Arial;background:var(--bg);color:#071133;padding:2rem}
+    .wrap{max-width:1000px;margin:0 auto}
+    header{display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem}
+    h1{font-size:1.25rem;margin:0}
+    .controls{display:flex;gap:.6rem}
+    .btn{background:var(--card);border:1px solid #e6e9ef;padding:.5rem .75rem;border-radius:8px;cursor:pointer}
+    .btn-primary{background:var(--accent);color:white;border:none}
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:1rem}
+    @media(max-width:900px){.grid{grid-template-columns:1fr}}
+    .events{display:grid;gap:.8rem}
+    .event{background:var(--card);padding:1rem;border-radius:10px;border:1px solid #e9eef5;display:flex;justify-content:space-between;align-items:center}
+    .event .info{max-width:70%}
+    .meta{color:var(--muted);font-size:.9rem}
+    .sidebar{background:var(--card);padding:1rem;border-radius:10px;border:1px solid #e9eef5}
+    .booking-list{display:flex;flex-direction:column;gap:.5rem}
+    .ticket{background:#f8fbff;padding:.6rem;border-radius:8px;border:1px solid #eaf2ff}
+    .modal{position:fixed;inset:0;background:rgba(2,6,23,0.5);display:none;align-items:center;justify-content:center;padding:1rem}
+    .modal.open{display:flex}
+    .modal .card{background:var(--card);padding:1rem;border-radius:10px;max-width:720px;width:100%}
+    label{display:block;font-size:.9rem;margin-top:.5rem}
+    input[type=text],input[type=email],input[type=number],select{width:100%;padding:.5rem;border-radius:8px;border:1px solid #e6eef5}
+    .small{font-size:.85rem;color:var(--muted)}
+    footer{margin-top:1rem;text-align:center;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Event Manager — Concert Tickets</h1>
+      <div class="controls">
+        <button class="btn" id="refreshBtn">Refresh Events</button>
+        <button class="btn btn-primary" id="manageBtn">My Bookings</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <main>
+        <section>
+          <h2 style="margin:0 0 .6rem">Upcoming Events</h2>
+          <div class="events" id="events"></div>
+        </section>
+
+        <section style="margin-top:1rem">
+          <h3 style="margin:0 0 .6rem">How it works</h3>
+          <p class="small">This demo lets users select events, choose ticket quantity, and book tickets. Email confirmations are simulated client-side. For real emails, integrate a backend or a client-side email provider (e.g., EmailJS).</p>
+        </section>
+      </main>
+
+      <aside class="sidebar">
+        <h3 style="margin-top:0">Quick Book</h3>
+        <div style="margin-top:.5rem">
+          <label>Event</label>
+          <select id="quickEvent"></select>
+          <label>Tickets</label>
+          <input type="number" id="quickQty" value="1" min="1" />
+          <label>Your name</label>
+          <input type="text" id="quickName" placeholder="Full name" />
+          <label>Your email</label>
+          <input type="email" id="quickEmail" placeholder="you@example.com" />
+          <div style="display:flex;gap:.5rem;margin-top:.6rem;justify-content:flex-end">
+            <button class="btn" id="quickClear">Clear</button>
+            <button class="btn btn-primary" id="quickBook">Book</button>
+          </div>
+        </div>
+
+        <h3 style="margin-top:1rem">Recent Bookings</h3>
+        <div class="booking-list" id="bookingList"></div>
+      </aside>
+    </div>
+
+    <footer>Demo: bookings are stored in localStorage and emails are simulated. Replace the simulation with a server to send real confirmations.</footer>
+  </div>
+
+  <!-- Booking modal -->
+  <div class="modal" id="modal">
+    <div class="card">
+      <h3 id="modalTitle">Book tickets</h3>
+      <div id="modalBody">
+        <label>Event</label>
+        <div id="modalEvent" style="font-weight:700;margin-bottom:.4rem"></div>
+        <label>Tickets</label>
+        <input type="number" id="modalQty" value="1" min="1" />
+        <label>Your name</label>
+        <input type="text" id="modalName" placeholder="Full name" />
+        <label>Your email</label>
+        <input type="email" id="modalEmail" placeholder="you@example.com" />
+        <div style="display:flex;gap:.5rem;justify-content:flex-end;margin-top:.6rem">
+          <button class="btn" id="modalCancel">Cancel</button>
+          <button class="btn btn-primary" id="modalConfirm">Confirm & Send Email</button>
+        </div>
+        <div id="modalStatus" class="small" style="margin-top:.6rem"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Simple Event Management demo (frontend-only)
+    const EVENTS_KEY = 'ems_events_v1'
+    const BOOKINGS_KEY = 'ems_bookings_v1'
+
+    // sample events (would come from server in real app)
+    const sampleEvents = [
+      {id:'e1',title:'Indie Wave — Live',date:'2026-02-14',venue:'Blue Hall',price:35,capacity:120},
+      {id:'e2',title:'Synth Nights',date:'2026-03-01',venue:'Underground Club',price:28,capacity:80},
+      {id:'e3',title:'Acoustic Sundays',date:'2026-01-25',venue:'Garden Stage',price:20,capacity:60}
+    ]
+
+    // DOM refs
+    const eventsEl = document.getElementById('events')
+    const quickEvent = document.getElementById('quickEvent')
+    const quickQty = document.getElementById('quickQty')
+    const quickName = document.getElementById('quickName')
+    const quickEmail = document.getElementById('quickEmail')
+    const quickBook = document.getElementById('quickBook')
+    const quickClear = document.getElementById('quickClear')
+    const bookingList = document.getElementById('bookingList')
+    const refreshBtn = document.getElementById('refreshBtn')
+    const manageBtn = document.getElementById('manageBtn')
+
+    const modal = document.getElementById('modal')
+    const modalEvent = document.getElementById('modalEvent')
+    const modalQty = document.getElementById('modalQty')
+    const modalName = document.getElementById('modalName')
+    const modalEmail = document.getElementById('modalEmail')
+    const modalCancel = document.getElementById('modalCancel')
+    const modalConfirm = document.getElementById('modalConfirm')
+    const modalTitle = document.getElementById('modalTitle')
+    const modalStatus = document.getElementById('modalStatus')
+
+    // state
+    let events = load(EVENTS_KEY) || sampleEvents.slice()
+    let bookings = load(BOOKINGS_KEY) || []
+
+    // init
+    renderEvents()
+    renderQuick()
+    renderBookings()
+
+    // interactions
+    refreshBtn.addEventListener('click', ()=>{ events = sampleEvents.slice(); save(EVENTS_KEY, events); renderEvents(); renderQuick(); })
+    quickClear.addEventListener('click', ()=>{ quickQty.value=1; quickName.value=''; quickEmail.value=''; })
+    quickBook.addEventListener('click', ()=>{
+      const evId = quickEvent.value; const qty = Number(quickQty.value) || 1; const name = quickName.value.trim(); const email = quickEmail.value.trim()
+      if(!evId || !email){ alert('Pick an event and add your email'); return }
+      openBookingModal(evId, qty, name, email)
+    })
+
+    manageBtn.addEventListener('click', ()=>{
+      alert('Open My Bookings — you have '+bookings.length+' booking(s). Check the sidebar list.')
+    })
+
+    modalCancel.addEventListener('click', ()=>{ closeModal() })
+
+    modalConfirm.addEventListener('click', async ()=>{
+      const evId = modalConfirm.dataset.ev
+      const ev = events.find(x=>x.id===evId)
+      const qty = Number(modalQty.value) || 1
+      const name = modalName.value.trim()
+      const email = modalEmail.value.trim()
+      if(!email){ alert('Please enter an email'); return }
+      // create booking
+      const booking = {id:id(), eventId:ev.id, eventTitle:ev.title, qty, name, email, created: Date.now(), ticketRef: 'T-'+Math.random().toString(36).slice(2,8).toUpperCase()}
+      bookings.unshift(booking)
+      save(BOOKINGS_KEY, bookings)
+      renderBookings()
+
+      // simulate email sending (client-side). Replace with backend call in production.
+      modalStatus.textContent = 'Sending confirmation email...'
+      try{
+        await fakeSendEmail(booking)
+        modalStatus.textContent = 'Confirmation sent to '+booking.email
+      }catch(e){
+        modalStatus.textContent = 'Failed to send email (simulation). Use a server-side email service for real confirmations.'
+      }
+
+      setTimeout(()=>{ closeModal() }, 1400)
+    })
+
+    // render helpers
+    function renderEvents(){
+      eventsEl.innerHTML = ''
+      for(const ev of events){
+        const el = document.createElement('div'); el.className='event'
+        const info = document.createElement('div'); info.className='info'
+        const t = document.createElement('div'); t.style.fontWeight='700'; t.textContent = ev.title
+        const m = document.createElement('div'); m.className='meta'; m.textContent = `${ev.date} • ${ev.venue} • $${ev.price} • capacity ${ev.capacity}`
+        info.appendChild(t); info.appendChild(m)
+        const actions = document.createElement('div')
+        const btn = document.createElement('button'); btn.className='btn btn-primary'; btn.textContent='Book'; btn.addEventListener('click',()=>openBookingModal(ev.id,1,'',''))
+        actions.appendChild(btn)
+        el.appendChild(info); el.appendChild(actions)
+        eventsEl.appendChild(el)
+      }
+    }
+
+    function renderQuick(){
+      quickEvent.innerHTML = ''
+      for(const ev of events){ const opt = document.createElement('option'); opt.value=ev.id; opt.textContent = `${ev.title} — ${ev.date}`; quickEvent.appendChild(opt) }
+    }
+
+    function renderBookings(){
+      bookingList.innerHTML = ''
+      if(bookings.length===0){ bookingList.textContent = 'No bookings yet' ; return }
+      for(const b of bookings.slice(0,6)){
+        const el = document.createElement('div'); el.className='ticket'
+        el.innerHTML = `<div style="display:flex;justify-content:space-between"><div style="font-weight:700">${b.eventTitle}</div><div class="small">${timeAgo(b.created)}</div></div><div class="small">${b.name} • ${b.qty} ticket(s)</div><div class="small">Ref: ${b.ticketRef}</div>`
+        bookingList.appendChild(el)
+      }
+    }
+
+    // modal open
+    function openBookingModal(evId, qty=1, name='', email=''){
+      const ev = events.find(x=>x.id===evId)
+      modalEvent.textContent = ev.title + ' — '+ev.date
+      modalQty.value = qty
+      modalName.value = name
+      modalEmail.value = email
+      modalConfirm.dataset.ev = evId
+      modalTitle.textContent = 'Book: '+ev.title
+      modalStatus.textContent = ''
+      modal.classList.add('open')
+    }
+    function closeModal(){ modal.classList.remove('open') }
+
+    // fake email sender (simulate async network call)
+    function fakeSendEmail(booking){
+      return new Promise((resolve,reject)=>{
+        // Simulate network latency and success
+        setTimeout(()=>{
+          // Build simple email body (would be sent server-side)
+          const body = `Hello ${booking.name || 'Guest'},\n\nYour booking for ${booking.eventTitle} is confirmed.\nTickets: ${booking.qty}\nReference: ${booking.ticketRef}\n\nShow this reference at the venue.\n\nThanks!`;
+          console.log('Simulated email to', booking.email)
+          console.log(body)
+          resolve(true)
+        },900)
+      })
+    }
+
+    // storage utils
+    function save(key, data){ localStorage.setItem(key, JSON.stringify(data)) }
+    function load(key){ try{ const raw = localStorage.getItem(key); if(raw) return JSON.parse(raw) }catch(e){} return null }
+
+    // small utils
+    function id(){ return Math.random().toString(36).slice(2,9) }
+    function timeAgo(ts){ if(!ts) return ''; const s=Math.floor((Date.now()-ts)/1000); if(s<60) return s+'s ago'; const m=Math.floor(s/60); if(m<60) return m+'m ago'; const h=Math.floor(m/60); if(h<24) return h+'h ago'; const d=Math.floor(h/24); return d+'d ago' }
+
+    // save initial events if missing
+    if(!load(EVENTS_KEY)){ save(EVENTS_KEY, events) }
+
+  </script>
+</body>
+</html>
